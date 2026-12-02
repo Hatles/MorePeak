@@ -60,6 +60,22 @@ public class MorePeakPlugin : BaseUnityPlugin {
 	// Runtime state
 	// -------------------------------------------------------------------------
 
+	private static Harmony harmony;
+
+	/// <summary>
+	/// &gt; 0 while the game (or the airport skip of PeakGeneralImprovements) is choosing
+	/// the island to load. MapBaker.GetLevel is only overridden then: other callers
+	/// (map browsers, previews, level lists) get the real level for the index they ask.
+	/// </summary>
+	private static int islandLoadDepth;
+
+	internal static void EnterIslandLoad() => islandLoadDepth++;
+
+	internal static Exception ExitIslandLoad(Exception __exception) {
+		islandLoadDepth = Math.Max(0, islandLoadDepth - 1);
+		return __exception;
+	}
+
 	/// <summary>Name of the level that was most recently selected/received.</summary>
 	internal static string currentLevelName = "";
 
@@ -139,18 +155,20 @@ public class MorePeakPlugin : BaseUnityPlugin {
 			false,
 			"Reveal today's island biomes on the boarding pass (eye button). Off = no spoiler.");
 
-		lastBiomeFilterConfig = Config.Bind("State", "LastBiomeFilter", "S???",
-			"Biome filter restored when switching back to 'By biome' on the boarding pass.");
-		lastFixedLevelConfig = Config.Bind("State", "LastFixedLevel", "Level_0",
-			"Level restored when switching back to a fixed island on the boarding pass.");
-		lastPoolConfig = Config.Bind("State", "LastPool", "",
-			"Comma-separated pool restored when switching back to 'Custom pool' on the boarding pass.");
+		// "State" entries are written by the UI: the "Hidden" tag keeps them out of
+		// in-game config menus such as ModConfig.
+		lastBiomeFilterConfig = Config.Bind("State", "LastBiomeFilter", "S???", new ConfigDescription(
+			"Biome filter restored when switching back to 'By biome' on the boarding pass.", null, "Hidden"));
+		lastFixedLevelConfig = Config.Bind("State", "LastFixedLevel", "Level_0", new ConfigDescription(
+			"Level restored when switching back to a fixed island on the boarding pass.", null, "Hidden"));
+		lastPoolConfig = Config.Bind("State", "LastPool", "", new ConfigDescription(
+			"Comma-separated pool restored when switching back to 'Custom pool' on the boarding pass.", null, "Hidden"));
 
 		noRepeatConfig = Config.Bind("Settings", "NoRepeat", true,
 			"Random and By biome modes: don't pick an island you already played until every island " +
 			"of the selection has been played, then start over.");
-		playedIslandsConfig = Config.Bind("State", "PlayedIslands", "",
-			"Islands already played (scene indices), used by NoRepeat. Clear it to start over.");
+		playedIslandsConfig = Config.Bind("State", "PlayedIslands", "", new ConfigDescription(
+			"Islands already played (scene indices), used by NoRepeat. Clear it to start over.", null, "Hidden"));
 
 		showCurrentLevelGUIConfig = Config.Bind(
 			"GUI",
@@ -178,7 +196,7 @@ public class MorePeakPlugin : BaseUnityPlugin {
 		                  $"  VerboseLogging={verboseLoggingConfig.Value}");
 		ModLogger.LogInfo("Available levels will be listed in the log the first time a game is started.");
 
-		var harmony = new Harmony("com.smckeen.morepeak");
+		harmony = new Harmony("com.smckeen.morepeak");
 		harmony.PatchAll();
 		LogVerbose("Harmony patches applied successfully.");
 	}
@@ -298,6 +316,13 @@ public class MorePeakPlugin : BaseUnityPlugin {
 				// PhotonNetwork.IsMasterClient for alignment with the game's own API.
 				if (NetCode.Session.InRoom && !NetCode.Session.IsHost) {
 					LogVerbose("[CLIENT] Non-host called GetLevel — deferring to original method.");
+					return true;
+				}
+
+				// Only replace the island the game is about to load, not other lookups
+				// (e.g. a map browser listing every level).
+				if (islandLoadDepth == 0) {
+					LogVerbose($"GetLevel({levelIndex}) outside an island load — not overridden.");
 					return true;
 				}
 
@@ -510,6 +535,16 @@ public class MorePeakPlugin : BaseUnityPlugin {
 	/// PEAK 2.0.a added <c>byte[] serializedRunSettings</c> to this RPC signature.
 	/// Host detection uses <c>NetCode.Session.IsHost</c>.
 	/// </summary>
+	/// <summary>Marks the kiosk's island choice as the moment to apply the selection.</summary>
+	[HarmonyPatch(typeof(AirportCheckInKiosk), "LoadIslandMaster")]
+	static class AirportCheckInKiosk_LoadIslandMaster_Patch {
+		// First, so the flag is already set if another mod's prefix calls GetLevel itself.
+		[HarmonyPriority(Priority.First)]
+		static void Prefix() => EnterIslandLoad();
+
+		static Exception Finalizer(Exception __exception) => ExitIslandLoad(__exception);
+	}
+
 	[HarmonyPatch(typeof(AirportCheckInKiosk), "BeginIslandLoadRPC")]
 	static class AirportCheckInKiosk_BeginIslandLoadRPC_Patch {
 		static void Prefix(string sceneName, int ascent, byte[] serializedRunSettings) {
@@ -590,6 +625,9 @@ public class MorePeakPlugin : BaseUnityPlugin {
 	static class GUIManagerPatch {
 		[HarmonyPostfix]
 		public static void Postfix(GUIManager __instance) {
+			// Every plugin is loaded by now: look for mods we must cooperate with.
+			try { Compat.ModCompat.Init(harmony); } catch (Exception ex) { ModLogger.LogError($"[MorePeak] Compatibility check failed: {ex}"); }
+
 			try {
 				// Find AscentUI anywhere under the GUIManager hierarchy.
 				var originalAscentUI = __instance.GetComponentInChildren<AscentUI>(includeInactive: true);

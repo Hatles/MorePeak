@@ -75,6 +75,14 @@ If a game update changes the boarding pass and the island row can't be added, th
 
 ---
 
+## Compatibility
+
+- **Peak-A-Map** and **PeakLevelSelect** also pick the island: don't use them together with MorePeak. If one of them is installed, the boarding pass shows a warning.
+- **PeakGeneralImprovements**: its airport skip loads the island chosen in MorePeak.
+- Other mods asking the game for a level (map lists, previews) get the real level: MorePeak only replaces the island the airport kiosk is about to load.
+
+---
+
 ## Speedrunners
 
 For a seedless-valid run, set *Esc › Settings › General › MorePeak HUD* to **Island + biomes + config**.

@@ -45,6 +45,16 @@ internal sealed class BoardingPassIslandRow : MonoBehaviour {
 	private Button eyeButton;
 	private Image eyeIcon;
 
+	// Children of the vanilla boarding pass (PEAK 2.0a), see the UI dump.
+	private static readonly System.Collections.Generic.HashSet<string> VanillaHeader = new System.Collections.Generic.HashSet<string> {
+		"BlueTop", "BOARDING PASS", "PASSENGER:", "PassengerName", "Gate", "From", "To",
+		"Gate (1)", "From (1)", "To (1)", "Plane", "Logo", "CloseButton",
+	};
+	private static readonly System.Collections.Generic.HashSet<string> VanillaAscent = new System.Collections.Generic.HashSet<string> {
+		"Title", "Description", "and all previous modifiers", "Border", "IncrementButton",
+		"DecrementButton", "CustomButton", "Reward", "CUSTOM_OPTIONS_BUTTON",
+	};
+
 	private static Sprite eyeOpen;
 	private static Sprite eyeClosed;
 
@@ -102,7 +112,10 @@ internal sealed class BoardingPassIslandRow : MonoBehaviour {
 						}
 						break;
 					default:
-						if (child.anchoredPosition.y > 50f) child.anchoredPosition += new Vector2(0f, dy);
+						// Only the game's own header elements: other mods' controls stay where they put them.
+						if (VanillaHeader.Contains(child.name) && child.anchoredPosition.y > 50f) {
+							child.anchoredPosition += new Vector2(0f, dy);
+						}
 						break;
 				}
 			}
@@ -114,6 +127,15 @@ internal sealed class BoardingPassIslandRow : MonoBehaviour {
 			float ascentBottom = ascent.anchoredPosition.y - ascent.sizeDelta.y * ascent.pivot.y;
 			block.anchoredPosition = new Vector2(ascent.anchoredPosition.x,
 				ascentBottom - BLOCK_GAP - BLOCK_H * (1f - block.pivot.y));
+			// Drop anything another mod added inside the ascent block (e.g. Leveling's warning).
+			for (int i = block.childCount - 1; i >= 0; i--) {
+				var extra = block.GetChild(i);
+				if (!VanillaAscent.Contains(extra.name)) {
+					MorePeakPlugin.LogVerbose($"Island row: removed non-vanilla child '{extra.name}' from the cloned ascent block.");
+					DestroyImmediate(extra.gameObject);
+				}
+			}
+
 			var bg = block.GetComponent<Image>();
 			if (bg != null) bg.color = new Color(Blue.r, Blue.g, Blue.b, 0.12f);
 
@@ -254,7 +276,15 @@ internal sealed class BoardingPassIslandRow : MonoBehaviour {
 
 			var view = IslandSelection.Describe(reveal);
 			SetText(title, (Fr ? "ÎLE : " : "ISLAND: ") + view.Title);
-			SetText(desc, string.IsNullOrEmpty(view.BiomeLine) ? view.Description : view.Description + "\n" + view.BiomeLine);
+			string body = string.IsNullOrEmpty(view.BiomeLine) ? view.Description : view.Description + "\n" + view.BiomeLine;
+			string other = Compat.ModCompat.ConflictingIslandPicker;
+			if (other != null) {
+				// Another island picker is installed: the two override each other.
+				body = "<color=#B0303F>" + (Fr
+					? $"{other} aussi installé : les deux choisissent l'île, gardez-en un seul."
+					: $"{other} is also installed: both pick the island, keep only one.") + "</color>\n" + body;
+			}
+			SetText(desc, body);
 			// The field's box reaches the dashed separator: a 6-char code (ST?S+H) touched it.
 			if (destination != null && destinationSize > 0f) {
 				int len = view.DestinationCode?.Length ?? 0;
