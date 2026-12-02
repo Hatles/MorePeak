@@ -21,8 +21,8 @@ internal static class ModCompat {
 		("PeakLevelSelect", "PeakLevelSelect"),
 	};
 
-	private const string LobbySkipMethod =
-		"PeakGeneralImprovements.Patches.Shared.AirportLobbySkip:GetCurrentLoadingSceneName";
+	private const string LobbySkipType = "PeakGeneralImprovements.Patches.Shared.AirportLobbySkip";
+	private const string LobbySkipMethod = "GetCurrentLoadingSceneName";
 
 	private static bool initialised;
 	private static string conflictingMod;
@@ -53,7 +53,12 @@ internal static class ModCompat {
 		}
 
 		try {
-			var lobbySkip = AccessTools.Method(LobbySkipMethod);
+			// Look the type up quietly: AccessTools logs a warning when it is missing,
+			// which is the normal case (most players don't have the mod).
+			var type = AppDomain.CurrentDomain.GetAssemblies()
+				.Select(a => { try { return a.GetType(LobbySkipType, false); } catch { return null; } })
+				.FirstOrDefault(t => t != null);
+			var lobbySkip = type != null ? AccessTools.Method(type, LobbySkipMethod) : null;
 			if (lobbySkip != null) {
 				harmony.Patch(lobbySkip,
 					prefix: new HarmonyMethod(typeof(MorePeakPlugin), nameof(MorePeakPlugin.EnterIslandLoad)),
