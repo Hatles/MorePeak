@@ -38,6 +38,7 @@ internal sealed class BoardingPassIslandRow : MonoBehaviour {
 	private TMP_Text title;
 	private TMP_Text desc;
 	private TMP_Text destination;
+	private float destinationSize;
 	private Button prevButton;
 	private Button nextButton;
 	private Button pencilButton;
@@ -176,8 +177,9 @@ internal sealed class BoardingPassIslandRow : MonoBehaviour {
 			if (destination != null) {
 				// Codes can be up to 6 characters (ST?V+H, DLY-1): shrink instead of overflowing.
 				destination.enableAutoSizing = true;
-				destination.fontSizeMax = destination.fontSize;
-				destination.fontSizeMin = Mathf.Min(14f, destination.fontSize);
+				destinationSize = destination.fontSize;
+				destination.fontSizeMax = destinationSize;
+				destination.fontSizeMin = Mathf.Min(14f, destinationSize);
 			}
 
 			built = true;
@@ -253,6 +255,11 @@ internal sealed class BoardingPassIslandRow : MonoBehaviour {
 			var view = IslandSelection.Describe(reveal);
 			SetText(title, (Fr ? "ÎLE : " : "ISLAND: ") + view.Title);
 			SetText(desc, string.IsNullOrEmpty(view.BiomeLine) ? view.Description : view.Description + "\n" + view.BiomeLine);
+			// The field's box reaches the dashed separator: a 6-char code (ST?S+H) touched it.
+			if (destination != null && destinationSize > 0f) {
+				int len = view.DestinationCode?.Length ?? 0;
+				destination.fontSizeMax = len > 4 ? destinationSize * 4.5f / len : destinationSize;
+			}
 			SetText(destination, view.DestinationCode + "\n");
 			if (prevButton != null) prevButton.interactable = true;
 			if (nextButton != null) nextButton.interactable = true;

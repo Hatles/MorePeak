@@ -6,7 +6,7 @@ Skip the daily map timer. Play any island you want, filter by biome, or let the 
 
 [Thunderstore](https://thunderstore.io/c/peak/p/smckeen/MorePeak/) · [GitHub](https://github.com/SeanMcKeen/MorePeak)
 
-![Island row on the boarding pass](docs/screenshots/boarding-pass.png)
+![Island row on the boarding pass](docs/screenshots/boarding-pass.webp)
 
 ---
 
@@ -14,11 +14,11 @@ Skip the daily map timer. Play any island you want, filter by biome, or let the 
 
 | Island picker — by biome | Island picker — daily |
 | --- | --- |
-| ![Pick a biome per stage and a variant filter](docs/screenshots/picker-biomes.png) | ![Yesterday's or tomorrow's daily island, biomes hidden until you click the eye](docs/screenshots/picker-daily.png) |
+| ![Pick a biome per stage and a variant filter](docs/screenshots/picker-biomes.webp) | ![Yesterday's or tomorrow's daily island, biomes hidden until you click the eye](docs/screenshots/picker-daily.webp) |
 
 | In-game HUD | Settings |
 | --- | --- |
-| ![Island number, biomes and variants during a round](docs/screenshots/hud.png) | ![MorePeak HUD option in Esc › Settings › General](docs/screenshots/settings.png) |
+| ![Island number, biomes and variants during a round](docs/screenshots/hud.png) | ![MorePeak HUD option in Esc › Settings › General](docs/screenshots/settings.webp) |
 
 ---
 
