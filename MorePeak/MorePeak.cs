@@ -41,6 +41,21 @@ public class MorePeakPlugin : BaseUnityPlugin {
 	/// </summary>
 	internal static ConfigEntry<bool> verboseLoggingConfig;
 
+	/// <summary>Reveal today's island biomes on the boarding pass (spoiler, off by default).</summary>
+	internal static ConfigEntry<bool> showDailyBiomesConfig;
+
+	// Values remembered when cycling modes on the boarding pass, so switching
+	// Biomes -> Random -> Biomes restores the previous filter.
+	internal static ConfigEntry<string> lastBiomeFilterConfig;
+	internal static ConfigEntry<string> lastFixedLevelConfig;
+	internal static ConfigEntry<string> lastPoolConfig;
+
+	/// <summary>Random / By biome: never pick an island already played until all were played.</summary>
+	internal static ConfigEntry<bool> noRepeatConfig;
+
+	/// <summary>Scene indices already played (comma-separated), used by <see cref="noRepeatConfig"/>.</summary>
+	internal static ConfigEntry<string> playedIslandsConfig;
+
 	// -------------------------------------------------------------------------
 	// Runtime state
 	// -------------------------------------------------------------------------
@@ -110,9 +125,32 @@ public class MorePeakPlugin : BaseUnityPlugin {
 			"Settings",
 			"SelectedLevel",
 			"Random",
-			"Set to 'Daily' for the daily map, 'Random' for a fully random level, " +
+			"Set to 'Daily' for the daily map ('Daily-1' = yesterday's, 'Daily+1' = tomorrow's, up to 7 days), " +
+			"'Random' for a fully random level, " +
+			"'Biomes:ST?V' to pick among islands with these biomes (one letter per segment: " +
+			"S=Shore, T/R=Tropics/Roots, A/M=Alpine/Mesa, V/S=Volcano/Swamp, ?=any; Hell variants are " +
+			"excluded unless you add '+H' for Hell only or '+*' for all variants, e.g. 'Biomes:S??V+H'), " +
 			"an exact level name (e.g. 'Level_0'), or a comma-separated list for " +
 			"random selection from that pool (e.g. 'Level_0, Level_1, Level_2').");
+
+		showDailyBiomesConfig = Config.Bind(
+			"GUI",
+			"ShowDailyBiomes",
+			false,
+			"Reveal today's island biomes on the boarding pass (eye button). Off = no spoiler.");
+
+		lastBiomeFilterConfig = Config.Bind("State", "LastBiomeFilter", "S???",
+			"Biome filter restored when switching back to 'By biome' on the boarding pass.");
+		lastFixedLevelConfig = Config.Bind("State", "LastFixedLevel", "Level_0",
+			"Level restored when switching back to a fixed island on the boarding pass.");
+		lastPoolConfig = Config.Bind("State", "LastPool", "",
+			"Comma-separated pool restored when switching back to 'Custom pool' on the boarding pass.");
+
+		noRepeatConfig = Config.Bind("Settings", "NoRepeat", true,
+			"Random and By biome modes: don't pick an island you already played until every island " +
+			"of the selection has been played, then start over.");
+		playedIslandsConfig = Config.Bind("State", "PlayedIslands", "",
+			"Islands already played (scene indices), used by NoRepeat. Clear it to start over.");
 
 		showCurrentLevelGUIConfig = Config.Bind(
 			"GUI",
@@ -156,6 +194,14 @@ public class MorePeakPlugin : BaseUnityPlugin {
 
 		if (onGUICallCount % 300 == 0) {
 			LogVerbose($"OnGUI heartbeat — frame {onGUICallCount}, showLevelGUI={showLevelGUI}, showSettingsGUI={showSettingsGUI}");
+		}
+
+		// The island is chosen on the boarding pass and the HUD in Esc › Settings.
+		// The old cog only comes back if the boarding pass could not be modified
+		// (e.g. after a game update changed its layout).
+		if (!MorePeak.UI.BoardingPassIslandRow.InjectionFailed) {
+			showSettingsGUI = false;
+			return;
 		}
 
 		DrawSettingsCog();
@@ -242,7 +288,7 @@ public class MorePeakPlugin : BaseUnityPlugin {
 						ModLogger.LogInfo($"  [{i}] {levelName}  (path: {logScenePath})");
 					}
 					ModLogger.LogInfo("========================");
-					ModLogger.LogInfo("Set 'SelectedLevel' in the config (or via the in-game cog) to any level name above, or leave as 'Random'.");
+					ModLogger.LogInfo("Pick the island on the boarding pass, or set 'SelectedLevel' in the config to any level name above.");
 					hasLoggedLevels = true;
 				}
 
@@ -276,15 +322,28 @@ public class MorePeakPlugin : BaseUnityPlugin {
 
 				LogVerbose($"{clientInfo} MapBaker.GetLevel — configValue='{configValue}', levelIndex={levelIndex}");
 
-				// ---- Daily: let the original method pick via the server-provided index ----
-				if (configValue.Equals("Daily", StringComparison.OrdinalIgnoreCase)) {
-					ModLogger.LogInfo($"{clientInfo} Using vanilla daily map (deferred to original GetLevel).");
-					return true;
+				// ---- Daily: the server-provided index, optionally shifted by N days ----
+				if (configValue.StartsWith(Selection.IslandSelection.DailyPrefix, StringComparison.OrdinalIgnoreCase)) {
+					int offset = Selection.IslandSelection.ParseDayOffset(configValue);
+					if (offset == 0) {
+						ModLogger.LogInfo($"{clientInfo} Using vanilla daily map (deferred to original GetLevel).");
+						return true;
+					}
+					// levelIndex is the daily index (one more per day), so N days away is levelIndex + N.
+					int n = __instance.ScenePaths.Length;
+					int dayIndex = ((levelIndex + offset) % n + n) % n;
+					__result = Selection.IslandSelection.LevelName(__instance, dayIndex);
+					ModLogger.LogInfo($"{clientInfo} Daily island {offset:+0;-0} day(s) away selected: '{__result}' (index {dayIndex}).");
+					currentLevelName = __result;
+					showLevelGUI = true;
+					return false;
 				}
 
 				// ---- Fully random: pick any level at uniform random ----
 				if (configValue.Equals("Random", StringComparison.OrdinalIgnoreCase)) {
-					int randomIndex = UnityEngine.Random.Range(0, __instance.ScenePaths.Length);
+					int randomIndex = noRepeatConfig.Value
+						? Selection.IslandSelection.PickNoRepeat(Selection.IslandSelection.AllIndices(__instance))
+						: UnityEngine.Random.Range(0, __instance.ScenePaths.Length);
 					string randomScenePath = __instance.ScenePaths[randomIndex] ?? "";
 					__result = System.IO.Path.GetFileNameWithoutExtension(randomScenePath);
 
@@ -292,6 +351,11 @@ public class MorePeakPlugin : BaseUnityPlugin {
 					currentLevelName = __result;
 					showLevelGUI = true;
 					return false; // Skip original method — we've set __result
+				}
+
+				// ---- Biome filter: pick random among islands whose biome code matches ----
+				if (configValue.StartsWith(Selection.IslandSelection.BiomesPrefix, StringComparison.OrdinalIgnoreCase)) {
+					return HandleBiomeFilter(configValue, __instance, ref __result, clientInfo);
 				}
 
 				// ---- Comma-separated list: pick random from the named pool ----
@@ -351,6 +415,38 @@ public class MorePeakPlugin : BaseUnityPlugin {
 					$"{clientInfo} Fallback random level: '{result}' (index {fallbackIndex}).");
 			}
 
+			currentLevelName = result;
+			showLevelGUI = true;
+			return false; // Skip original method
+		}
+
+		/// <summary>
+		/// Handles "Biomes:ST?V": random pick among levels whose BiomeIDs code matches.
+		/// Falls back to a fully random level if nothing matches.
+		/// </summary>
+		private static bool HandleBiomeFilter(
+			string configValue, MapBaker instance, ref string result, string clientInfo) {
+
+			string filter = Selection.IslandSelection.NormalizeSpec(
+				configValue.Substring(Selection.IslandSelection.BiomesPrefix.Length));
+			var candidates = Selection.IslandSelection.Candidates(filter, instance);
+
+			int index;
+			if (candidates.Count > 0) {
+				index = noRepeatConfig.Value
+					? Selection.IslandSelection.PickNoRepeat(candidates)
+					: candidates[UnityEngine.Random.Range(0, candidates.Count)];
+				ModLogger.LogInfo(
+					$"{clientInfo} Biome filter '{filter}': {candidates.Count} matching island(s), " +
+					$"selected index {index} ({Selection.IslandSelection.BiomeCode(index, instance)}, " +
+					$"variants {string.Join("/", Selection.IslandSelection.VariantNames(index, instance))}).");
+			} else {
+				index = UnityEngine.Random.Range(0, instance.ScenePaths.Length);
+				ModLogger.LogWarning(
+					$"[MorePeak] No island matches biome filter '{filter}'. Falling back to random index {index}.");
+			}
+
+			result = Selection.IslandSelection.LevelName(instance, index);
 			currentLevelName = result;
 			showLevelGUI = true;
 			return false; // Skip original method
@@ -425,6 +521,11 @@ public class MorePeakPlugin : BaseUnityPlugin {
 				// PhotonNetwork.IsMasterClient.
 				string clientInfo = NetCode.Session.IsHost ? "[HOST]" : "[CLIENT]";
 				ModLogger.LogInfo($"{clientInfo} BeginIslandLoadRPC received — loading level: '{sceneName}' (ascent: {ascent}).");
+
+				// Remember the island for the "no repeats" option (only the host picks islands).
+				if (!NetCode.Session.InRoom || NetCode.Session.IsHost) {
+					Selection.IslandSelection.MarkPlayed(sceneName);
+				}
 				LogVerbose($"{clientInfo} GUI updated: currentLevelName='{currentLevelName}', showLevelGUI=true" +
 				           $", runSettingsBytes={(serializedRunSettings == null ? 0 : serializedRunSettings.Length)}.");
 			} catch (Exception ex) {
@@ -469,24 +570,6 @@ public class MorePeakPlugin : BaseUnityPlugin {
 				LogVerbose("NetworkConnector.OnLeftRoom fired; GUI state reset.");
 			} catch (Exception ex) {
 				ModLogger.LogError($"[MorePeak] Exception in OnLeftRoom patch: {ex}");
-			}
-		}
-	}
-
-	/// <summary>
-	/// Patches <see cref="LevelGeneration.RandomizeBiomeVariants"/> to re-seed
-	/// Unity's RNG after the game has already randomised biome variants, giving
-	/// a little extra variety within the same level.
-	/// </summary>
-	[HarmonyPatch(typeof(LevelGeneration), "RandomizeBiomeVariants")]
-	static class LevelGeneration_RandomizeBiomeVariants_Patch {
-		static void Postfix() {
-			try {
-				int newSeed = UnityEngine.Random.Range(0, int.MaxValue);
-				UnityEngine.Random.InitState(newSeed);
-				LogVerbose($"BiomeVariants randomised — RNG re-seeded with {newSeed}.");
-			} catch (Exception ex) {
-				ModLogger?.LogError($"[MorePeak] Exception in RandomizeBiomeVariants patch: {ex}");
 			}
 		}
 	}
@@ -542,7 +625,8 @@ public class MorePeakPlugin : BaseUnityPlugin {
 				// Anchor to top-right so it never overlaps the AscentUI which sits elsewhere.
 				hudRectTransform.pivot = hudRectTransform.anchorMax = hudRectTransform.anchorMin =
 					new Vector2(1f, 1f);
-				hudRectTransform.anchoredPosition = Vector2.zero;
+				// Keep clear of the screen edges (text was touching the right border).
+				hudRectTransform.anchoredPosition = new Vector2(-32f, -20f);
 
 				ModLogger.LogInfo("[MorePeak] HUD initialised successfully.");
 				LogVerbose($"MorePeakHUD anchored to top-right of '{hudRectTransform.parent.name}'.");

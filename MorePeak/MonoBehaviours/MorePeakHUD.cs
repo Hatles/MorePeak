@@ -28,6 +28,13 @@ internal sealed class MorePeakHUD : MonoBehaviour {
 	// Track whether we've emitted the first-show INFO log.
 	private bool hasLoggedFirstDisplay = false;
 
+	// Biomes of the loaded island, read from the scene's MapHandler.
+	private string biomesForLevel = null;
+	private string sceneBiomes = null;
+	private float nextBiomeProbe = 0f;
+	private string biomesForLevelIndexName = null;
+	private int? levelIndex = null;
+
 	// =========================================================================
 	// Unity lifecycle
 	// =========================================================================
@@ -51,6 +58,7 @@ internal sealed class MorePeakHUD : MonoBehaviour {
 		tmpText.outlineColor = new Color32(0, 0, 0, byte.MaxValue);
 		tmpText.outlineWidth = 0.055f;
 		tmpText.autoSizeTextContainer = true;
+		tmpText.richText = true; // biome colours
 
 		// Hide the TMP component initially — NOT the gameobject.
 		// Deactivating the gameobject here would stop Update() from ever running.
@@ -71,13 +79,45 @@ internal sealed class MorePeakHUD : MonoBehaviour {
 			// Build the list of lines to display this frame.
 			var displayLines = new List<string>(2);
 
-			if (MorePeakPlugin.showCurrentLevelGUIConfig.Value &&
-				!string.IsNullOrEmpty(MorePeakPlugin.currentLevelName)) {
-				displayLines.Add("Current Level: " + MorePeakPlugin.currentLevelName);
+			string levelName = MorePeakPlugin.currentLevelName;
+			if (levelName != biomesForLevel) {
+				biomesForLevel = levelName;
+				sceneBiomes = null;
+				nextBiomeProbe = 0f;
+			}
+			// Read the loaded island's biomes once the map exists (also logs a
+			// one-off check of the BiomeIDs <-> Level_N assumption).
+			if (!string.IsNullOrEmpty(levelName) && sceneBiomes == null && Time.unscaledTime >= nextBiomeProbe) {
+				nextBiomeProbe = Time.unscaledTime + 1f;
+				sceneBiomes = MorePeak.Selection.IslandSelection.ProbeLoadedSceneBiomes(levelName);
+			}
+
+			bool fr = LocalizedText.CURRENT_LANGUAGE == LocalizedText.Language.French;
+			if (MorePeakPlugin.showCurrentLevelGUIConfig.Value && !string.IsNullOrEmpty(levelName)) {
+				if (levelIndex == null || levelName != biomesForLevelIndexName) {
+					biomesForLevelIndexName = levelName;
+					levelIndex = MorePeak.Selection.IslandSelection.IndexOfLevel(levelName);
+				}
+				int idx = levelIndex.Value;
+				displayLines.Add(idx >= 0
+					? (fr ? $"ÎLE {idx}" : $"ISLAND {idx}") +
+					  (MorePeak.Selection.IslandSelection.IsHell(idx) ? " <color=#FF5A4E>· HELL</color>" : "") +
+					  $" <size=70%><color=#D8D8D8>({levelName})</color></size>"
+					: levelName);
+				if (!string.IsNullOrEmpty(sceneBiomes)) {
+					displayLines.Add(sceneBiomes);
+					if (idx >= 0) {
+						displayLines.Add("<size=75%><color=#D8D8D8>" + (fr ? "Variantes : " : "Variants: ") +
+							MorePeak.Selection.IslandSelection.DescribeVariants(idx, rich: true, hellColor: "#FF7A7A") +
+							"</color></size>");
+					}
+				}
 			}
 
 			if (MorePeakPlugin.showSelectedLevelConfigGUIConfig.Value) {
-				displayLines.Add("Config: " + MorePeakPlugin.selectedLevelConfig.Value);
+				// Raw value on purpose: speedrun verifiers need the exact setting.
+				displayLines.Add("<size=75%>Config : " + MorePeakPlugin.selectedLevelConfig.Value +
+					(MorePeakPlugin.noRepeatConfig.Value ? " · NoRepeat" : "") + "</size>");
 			}
 
 			bool shouldBeVisible = displayLines.Count > 0;

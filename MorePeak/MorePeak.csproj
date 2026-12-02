@@ -10,7 +10,7 @@
     <!-- Single source of truth for the mod version. BepInEx.PluginInfoProps turns these
          into MyPluginInfo constants, and build-package.ps1 reads Version from here to
          stamp the Thunderstore manifest, folder name, and zip. Bump it in one place. -->
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <BepInExPluginGuid>com.smckeen.morepeak</BepInExPluginGuid>
     <BepInExPluginName>MorePeak</BepInExPluginName>
     <RestoreAdditionalProjectSources>
@@ -50,6 +50,12 @@
     </Reference>
     <Reference Include="Zorro.Core.Runtime">
       <HintPath>$(GameRefDir)Zorro.Core.Runtime.dll</HintPath>
+    </Reference>
+    <Reference Include="Zorro.Settings.Runtime">
+      <HintPath>$(GameRefDir)Zorro.Settings.Runtime.dll</HintPath>
+    </Reference>
+    <Reference Include="Unity.Localization">
+      <HintPath>$(GameRefDir)Unity.Localization.dll</HintPath>
     </Reference>
   </ItemGroup>
 </Project>

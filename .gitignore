@@ -365,6 +365,8 @@ MorePeak/Sirenix.Serialization.dll
 MorePeak/UnityEngine.UI.dll
 MorePeak/Unity.TextMeshPro.dll
 MorePeak/Zorro.Core.Runtime.dll
+MorePeak/Zorro.Settings.Runtime.dll
+MorePeak/Unity.Localization.dll
 new_gamefiles/
 
 
